@@ -1,0 +1,2232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MATH survivor - 3D 포차코 & 초등 3-2 수학</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;900&display=swap');
+
+    body {
+      font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #fdf3dc;
+      color: #4a3520;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 커스텀 스크롤바 및 카드 호버 애니메이션 */
+    .ability-card {
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .ability-card:hover {
+      transform: translateY(-6px) scale(1.02);
+      box-shadow: 0 16px 32px -8px rgba(180, 115, 50, 0.35);
+    }
+
+    .quiz-option-btn {
+      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .quiz-option-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+    }
+    .quiz-option-btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.92) translateY(10px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-animate {
+      animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body class="bg-[#fdf3dc] text-[#4a3520]">
+
+  <!-- 3D 렌더링 캔버스 컨테이너 -->
+  <div id="canvas-container"></div>
+
+  <!-- 상단 HUD: 동화풍 컨트리 우드-크림 스타일 경험치 바 & 상태 요약 -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none px-3 sm:px-6 pt-3">
+    <div class="max-w-5xl mx-auto">
+      <!-- 상단 경험치 바 -->
+      <div class="bg-[#fffaf0]/92 backdrop-blur-md border-2 border-[#9c6f44] rounded-2xl p-2.5 sm:p-3 shadow-[0_8px_24px_rgba(124,88,54,0.22)]">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold mb-1.5">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-400 border border-[#9c6f44] text-[#4a3520] font-black shadow-sm">
+              🌻 Lv. <span id="hud-level">1</span> / 100
+            </span>
+            <span class="text-[#7c5836]">
+              EXP <span id="hud-xp">0</span> / <span id="hud-xp-next">20</span>
+            </span>
+            <span class="hidden md:inline-block px-2.5 py-0.5 rounded-full bg-[#e8f5d6] text-[#3d6b24] border border-[#8ab864] text-xs font-extrabold">
+              초등 3학년 2학기 수학 동산
+            </span>
+          </div>
+
+          <div class="flex items-center gap-3 sm:gap-4">
+            <div class="flex items-center gap-1.5 text-rose-600 font-extrabold">
+              <span>❤️</span>
+              <span id="hud-hp">100</span>/<span id="hud-max-hp">100</span>
+            </div>
+            <div class="flex items-center gap-1.5 text-[#7c5836] font-extrabold">
+              <span>🌰</span>
+              <span id="hud-kills">0</span>
+            </div>
+            <div class="flex items-center gap-1.5 text-sky-700 font-extrabold">
+              <span>⏱️</span>
+              <span id="hud-time">00:00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 경험치 프로그레스 바 -->
+        <div class="w-full h-3.5 sm:h-4 bg-[#e9dcc4] rounded-full overflow-hidden border border-[#b5895a]">
+          <div id="xp-bar-fill" class="h-full bg-gradient-to-r from-[#84cc16] via-[#facc15] to-[#fb923c] transition-all duration-200 rounded-full" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <!-- 보유 능력 요약 스트립 -->
+      <div id="owned-abilities-bar" class="mt-2 flex flex-wrap items-center gap-1.5 text-xs"></div>
+    </div>
+  </header>
+
+  <!-- 하단 조작 안내 & 카메라 시점 토글 -->
+  <footer class="fixed bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="bg-[#fffaf0]/90 backdrop-blur-md border-2 border-[#9c6f44] text-[#5c4026] text-xs px-3.5 py-2 rounded-xl shadow-md">
+      <span class="font-black text-[#3b2613]">조작:</span> WASD 또는 방향키 이동 · 자동 사격 · 드래그로 카메라 각도 조절
+    </div>
+    <button id="btn-toggle-view" type="button" class="pointer-events-auto bg-[#fffaf0]/95 hover:bg-[#f7ebd2] border-2 border-[#9c6f44] text-[#5c4026] text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-md transition cursor-pointer">
+      🎥 시점 전환 (탑다운 / 쿼터뷰)
+    </button>
+  </footer>
+
+  <!-- 터치 조이스틱 / 이동 패드 (모바일·태블릿 편의용) -->
+  <div id="touch-controls" class="fixed bottom-16 right-4 z-20 grid grid-cols-3 gap-1.5 w-28 h-28 sm:hidden opacity-90">
+    <div></div>
+    <button type="button" data-dir="up" class="touch-btn bg-[#fffaf0]/95 border-2 border-[#9c6f44] rounded-lg font-bold text-[#4a3520] flex items-center justify-center active:bg-amber-300">▲</button>
+    <div></div>
+    <button type="button" data-dir="left" class="touch-btn bg-[#fffaf0]/95 border-2 border-[#9c6f44] rounded-lg font-bold text-[#4a3520] flex items-center justify-center active:bg-amber-300">◀</button>
+    <div class="bg-[#f3e6cc]/80 border border-[#b5895a] rounded-lg flex items-center justify-center text-[10px] font-bold text-[#6e4e30]">이동</div>
+    <button type="button" data-dir="right" class="touch-btn bg-[#fffaf0]/95 border-2 border-[#9c6f44] rounded-lg font-bold text-[#4a3520] flex items-center justify-center active:bg-amber-300">▶</button>
+    <div></div>
+    <button type="button" data-dir="down" class="touch-btn bg-[#fffaf0]/95 border-2 border-[#9c6f44] rounded-lg font-bold text-[#4a3520] flex items-center justify-center active:bg-amber-300">▼</button>
+    <div></div>
+  </div>
+
+  <!-- 레벨업 3지선다 카드 모달 -->
+  <div id="levelup-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-[#3b2814]/65 backdrop-blur-sm p-4">
+    <div class="modal-animate max-w-4xl w-full bg-[#fffaf0] border-4 border-[#9c6f44] rounded-3xl p-5 sm:p-7 shadow-2xl text-[#4a3520]">
+      <div class="text-center mb-6">
+        <span class="inline-block px-3.5 py-1 rounded-full bg-amber-300/70 border border-[#b5895a] text-[#5c3d1e] text-xs font-black tracking-wide mb-2">
+          🌼 LEVEL UP! (Lv. <span id="modal-level-num">2</span>) 🌼
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-black text-[#3b2613]">강화할 능력을 선택하세요!</h2>
+        <p class="text-xs sm:text-sm text-[#6e4e30] mt-1">
+          카드를 누르면 <span class="text-[#3d6b24] font-extrabold">초등 3학년 2학기 수학 문제</span>가 출제됩니다. 정답을 맞히면 능력을 획득해요!
+        </p>
+      </div>
+
+      <div id="ability-cards-container" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- JS로 3개의 능력 카드가 동적 생성됩니다 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 수학 문제 퀴즈 모달 (초등 3학년 2학기) -->
+  <div id="quiz-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-[#3b2814]/70 backdrop-blur-md p-4">
+    <div class="modal-animate max-w-2xl w-full bg-[#fffaf0] border-4 border-[#8c5e34] rounded-3xl p-5 sm:p-7 shadow-2xl max-h-[92vh] overflow-y-auto text-[#4a3520]">
+      <!-- 상단 배지 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div class="flex items-center gap-2">
+          <span id="quiz-topic-badge" class="px-3 py-1 rounded-full bg-[#e8f5d6] text-[#35631e] border border-[#8ab864] text-xs font-extrabold">
+            단원명
+          </span>
+          <span id="quiz-format-badge" class="px-2.5 py-1 rounded-full bg-amber-200/80 text-[#6e471b] border border-amber-400 text-xs font-bold">
+            객관식
+          </span>
+        </div>
+        <span id="quiz-target-ability" class="text-xs sm:text-sm font-extrabold text-[#9c5a18]">
+          선택 능력: -
+        </span>
+      </div>
+
+      <!-- 문제 영역 -->
+      <div class="bg-[#f7edd8] border-2 border-[#cbb082] rounded-2xl p-4 sm:p-5 mb-5">
+        <p id="quiz-question-text" class="text-base sm:text-xl font-extrabold text-[#362210] leading-relaxed whitespace-pre-line"></p>
+        <!-- 시각 자료(원, 그림그래프, 분수 바 등) 영역 -->
+        <div id="quiz-visual-box" class="mt-4"></div>
+      </div>
+
+      <!-- 객관식 4지선다 영역 -->
+      <div id="quiz-options-container" class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4"></div>
+
+      <!-- 주관식 입력 영역 -->
+      <div id="quiz-numeric-container" class="hidden flex-col sm:flex-row gap-2.5 mb-4">
+        <input id="quiz-numeric-input" type="text" inputmode="decimal" placeholder="정답을 입력하세요 (예: 48 또는 3.5)"
+          class="flex-1 bg-white border-2 border-[#b5895a] focus:border-[#5c8d3e] rounded-xl px-4 py-3 text-base sm:text-lg font-extrabold text-[#362210] outline-none transition" />
+        <button id="quiz-numeric-submit" type="button"
+          class="bg-gradient-to-r from-[#7cb342] to-[#558b2f] hover:from-[#8bc34a] hover:to-[#689f38] text-white font-extrabold px-6 py-3 rounded-xl shadow-md transition cursor-pointer">
+          정답 확인
+        </button>
+      </div>
+
+      <!-- 피드백 / 결과 메시지 영역 -->
+      <div id="quiz-feedback" class="hidden rounded-2xl p-3.5 text-sm font-bold mb-4"></div>
+
+      <!-- 하단 버튼(오답 시 재도전 또는 페널티 감수하고 닫기) -->
+      <div class="flex items-center justify-between pt-2 border-t border-[#dec8a4]">
+        <span class="text-xs text-[#7c5836] font-semibold">💡 오답 시 체력 10 감소 페널티가 적용됩니다.</span>
+        <div class="flex gap-2">
+          <button id="quiz-retry-btn" type="button" class="hidden bg-amber-400 hover:bg-amber-300 border border-[#9c6f44] text-[#3b2613] font-extrabold text-xs sm:text-sm px-4 py-2 rounded-xl transition cursor-pointer">
+            다시 풀기 (페널티 적용됨)
+          </button>
+          <button id="quiz-giveup-btn" type="button" class="hidden bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-xs sm:text-sm px-4 py-2 rounded-xl transition cursor-pointer">
+            게임으로 돌아가기
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 게임 오버 모달 -->
+  <div id="gameover-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#3b2814]/70 backdrop-blur-md p-4">
+    <div class="modal-animate max-w-md w-full bg-[#fffaf0] border-4 border-[#9c6f44] rounded-3xl p-6 text-center shadow-2xl text-[#4a3520]">
+      <div class="text-4xl mb-2">🐶🌻</div>
+      <h2 class="text-3xl font-black text-rose-600 mb-2">GAME OVER</h2>
+      <p class="text-[#6e4e30] text-sm mb-5 font-medium">포차코가 동산 친구들에게 둘러싸였어요! 다시 도전해 볼까요?</p>
+
+      <div class="bg-[#f5e8ce] border-2 border-[#cbb082] rounded-2xl p-4 mb-6 space-y-2 text-sm">
+        <div class="flex justify-between">
+          <span class="text-[#7c5836] font-bold">도달 레벨</span>
+          <span id="go-level" class="font-black text-[#9c5a18]">Lv. 1</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-[#7c5836] font-bold">처치한 장난감 친구</span>
+          <span id="go-kills" class="font-black text-[#3d6b24]">0</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-[#7c5836] font-bold">생존 시간</span>
+          <span id="go-time" class="font-black text-sky-700">00:00</span>
+        </div>
+      </div>
+
+      <button id="btn-restart" type="button"
+        class="w-full bg-gradient-to-r from-[#8bc34a] to-[#facc15] hover:from-[#9ccc65] hover:to-[#fde047] border-2 border-[#7c5836] text-[#3b2613] font-black text-base py-3.5 rounded-2xl shadow-lg transition cursor-pointer">
+        🔄 다시 시작하기
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 전역 상태 및 설정 (Global State & Configuration)
+    // =========================================================================
+    const MAX_LEVEL = 100;
+    const ARENA_HALF_SIZE = 26; // 3D 전투 필드 반경
+
+    const gameState = {
+      mode: 'PLAYING', // 'PLAYING' | 'LEVELUP' | 'QUIZ' | 'GAMEOVER'
+      level: 1,
+      xp: 0,
+      xpToNext: 20,
+      kills: 0,
+      elapsedTime: 0,
+      spawnTimer: 0,
+      spawnInterval: 1.05,
+      cameraMode: 'QUARTER', // 'QUARTER' | 'TOP'
+      pendingAbilityId: null,
+      quizWrongPenalized: false
+    };
+
+    // 플레이어 스탯 및 보유 능력
+    const player = {
+      x: 0,
+      z: 0,
+      radius: 0.95,
+      baseSpeed: 8.2,
+      speed: 8.2,
+      maxHp: 100,
+      hp: 100,
+      invulnTimer: 0,
+      magnetRadius: 4.5,
+      cooldownMultiplier: 1.0,
+      damageMultiplier: 1.0,
+      areaMultiplier: 1.0,
+      extraProjectiles: 0,
+      auraRadius: 0,
+      auraDamage: 0,
+      auraTickTimer: 0,
+      fireTimer: 0,
+      walkPhase: 0,
+      meshGroup: null,
+      leftEar: null,
+      rightEar: null,
+      tail: null,
+      hpBarFill: null
+    };
+
+    // 능력 카탈로그 (액티브 + 패시브, 최대 Lv.8)
+    const ABILITY_CATALOG = [
+      {
+        id: 'bone_bolt',
+        name: '뼈다귀 탄환',
+        type: 'ACTIVE',
+        badge: '액티브',
+        maxLevel: 8,
+        desc: '가장 가까운 몬스터에게 포차코의 뼈다귀 투사체를 연속 발사합니다.',
+        levelEffect: (lv) => `투사체 +${Math.floor((lv - 1) / 2)}개, 공격력 +${(lv - 1) * 18}%`
+      },
+      {
+        id: 'sun_aura',
+        name: '햇살 오라',
+        type: 'ACTIVE',
+        badge: '액티브',
+        maxLevel: 8,
+        desc: '포차코 주변에 따뜻한 햇살 장판을 펼쳐 다가오는 몬스터에게 지속 피해를 줍니다.',
+        levelEffect: (lv) => `오라 범위 ${2.6 + lv * 0.35}m, 주기 피해 ${10 + lv * 7}`
+      },
+      {
+        id: 'star_burst',
+        name: '별빛 방사탄',
+        type: 'ACTIVE',
+        badge: '액티브',
+        maxLevel: 8,
+        desc: '주기적으로 주변 여러 방향으로 별빛 탄환을 퍼뜨려 군중을 정리합니다.',
+        levelEffect: (lv) => `방사 탄환 ${4 + lv}발, 피해량 ${16 + lv * 8}`
+      },
+      {
+        id: 'paws_haste',
+        name: '통통 발걸음',
+        type: 'PASSIVE',
+        badge: '패시브',
+        maxLevel: 8,
+        desc: '포차코의 이동 속도가 빨라져 몬스터를 쉽게 따돌릴 수 있습니다.',
+        levelEffect: (lv) => `이동 속도 +${lv * 10}%`
+      },
+      {
+        id: 'snack_heart',
+        name: '꿀맛 간식',
+        type: 'PASSIVE',
+        badge: '패시브',
+        maxLevel: 8,
+        desc: '최대 체력이 크게 늘어나고 체력을 즉시 25 회복합니다.',
+        levelEffect: (lv) => `최대 체력 +${lv * 25}, 즉시 +25 회복`
+      },
+      {
+        id: 'quick_treat',
+        name: '집중력 젤리',
+        type: 'PASSIVE',
+        badge: '패시브',
+        maxLevel: 8,
+        desc: '모든 공격의 재사용 대기시간(쿨타임)을 줄여 더 자주 공격합니다.',
+        levelEffect: (lv) => `쿨타임 감소 ${Math.min(64, lv * 8)}%`
+      },
+      {
+        id: 'magnet_bell',
+        name: '반짝 방울',
+        type: 'PASSIVE',
+        badge: '패시브',
+        maxLevel: 8,
+        desc: '경험치 보석을 끌어당기는 자석 범위가 넓어집니다.',
+        levelEffect: (lv) => `보석 자석 범위 +${lv * 25}%`
+      },
+      {
+        id: 'power_collar',
+        name: '체크 목줄',
+        type: 'PASSIVE',
+        badge: '패시브',
+        maxLevel: 8,
+        desc: '모든 무기의 공격력과 탄환 크기를 강화합니다.',
+        levelEffect: (lv) => `공격력 +${lv * 14}%, 크기 +${lv * 6}%`
+      }
+    ];
+
+    // 보유 능력 레벨 맵 (id -> level)
+    let ownedAbilities = {};
+
+    // 엔티티 컬렉션
+    let enemies = [];
+    let projectiles = [];
+    let gems = [];
+    let floatingTexts = [];
+
+    // 컨트리 월드 애니메이션 소품 참조
+    const worldProps = {
+      clouds: [],
+      flowers: [],
+      windmillBlades: []
+    };
+
+    // =========================================================================
+    // 2. Three.js 3D 씬 초기화 및 따뜻한 컨트리 동심 세계 + 3D 포차코 모델링
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    // 따뜻한 크림-살구빛 파스텔 안개로 지평선이 부드럽게 동화 속 하늘과 이어짐
+    scene.background = new THREE.Color(0xfdf3dc);
+    scene.fog = new THREE.FogExp2(0xfdf3dc, 0.0115);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 160);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    container.appendChild(renderer.domElement);
+
+    /**
+     * 골든아워 파스텔 하늘 돔 (크림 -> 따뜻한 살구빛 -> 베이비 스카이 블루)
+     */
+    function createPastelSkyDome() {
+      const skyCanvas = document.createElement('canvas');
+      skyCanvas.width = 32;
+      skyCanvas.height = 256;
+      const sctx = skyCanvas.getContext('2d');
+      const grad = sctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0.0, '#9bd4f8');   // 상단 맑은 파스텔 하늘색
+      grad.addColorStop(0.45, '#cfe9f7');  // 부드러운 구름빛 하늘
+      grad.addColorStop(0.75, '#fde4c3');  // 따뜻한 살구/복숭아빛
+      grad.addColorStop(1.0, '#fdf3dc');   // 지평선 크림색
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, 32, 256);
+
+      const skyTex = new THREE.CanvasTexture(skyCanvas);
+      const skyGeo = new THREE.SphereGeometry(110, 32, 20);
+      const skyMat = new THREE.MeshBasicMaterial({
+        map: skyTex,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false
+      });
+      const skyDome = new THREE.Mesh(skyGeo, skyMat);
+      scene.add(skyDome);
+    }
+    createPastelSkyDome();
+
+    // 따뜻한 햇살 조명 (HemisphereLight + 부드러운 그림자 DirectionalLight)
+    const hemiLight = new THREE.HemisphereLight(0xfff8e7, 0xb8d888, 0.92);
+    hemiLight.position.set(0, 40, 0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff1d0, 1.05);
+    dirLight.position.set(18, 28, 16);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 85;
+    const d = 32;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    // 햇살 초원 바닥 + 구불구불한 모래 흙길 텍스처 생성
+    function createCountryMeadowGround() {
+      const texCanvas = document.createElement('canvas');
+      texCanvas.width = 1024;
+      texCanvas.height = 1024;
+      const gctx = texCanvas.getContext('2d');
+
+      // 1) 기본 따뜻한 햇살 연두빛 초원
+      gctx.fillStyle = '#9fd874';
+      gctx.fillRect(0, 0, 1024, 1024);
+
+      // 2) 부드러운 풀밭 패치 (동화책 수채화 느낌)
+      const patchColors = ['#a8df7e', '#92ce68', '#b3e588', '#98d26d'];
+      for (let i = 0; i < 160; i++) {
+        const px = (Math.sin(i * 19.3) * 0.5 + 0.5) * 1024;
+        const py = (Math.cos(i * 27.7) * 0.5 + 0.5) * 1024;
+        const pr = 28 + (i % 5) * 16;
+        gctx.fillStyle = patchColors[i % patchColors.length];
+        gctx.beginPath();
+        gctx.arc(px, py, pr, 0, Math.PI * 2);
+        gctx.fill();
+      }
+
+      // 3) 구불구불한 컨트리 모래 흙길 (#e6c38d)
+      gctx.lineCap = 'round';
+      gctx.lineJoin = 'round';
+
+      // 외곽 부드러운 테두리
+      gctx.strokeStyle = '#d7b077';
+      gctx.lineWidth = 68;
+      gctx.beginPath();
+      gctx.moveTo(80, 960);
+      gctx.bezierCurveTo(280, 740, 220, 560, 512, 512);
+      gctx.bezierCurveTo(800, 460, 760, 240, 950, 70);
+      gctx.stroke();
+
+      // 밝은 모래 흙길 본체
+      gctx.strokeStyle = '#ebd09e';
+      gctx.lineWidth = 52;
+      gctx.stroke();
+
+      // 보조 오솔길 (좌상단 -> 중앙)
+      gctx.strokeStyle = '#d7b077';
+      gctx.lineWidth = 50;
+      gctx.beginPath();
+      gctx.moveTo(90, 180);
+      gctx.quadraticCurveTo(320, 320, 512, 512);
+      gctx.stroke();
+      gctx.strokeStyle = '#ebd09e';
+      gctx.lineWidth = 36;
+      gctx.stroke();
+
+      // 길가 작은 조약돌 점묘
+      gctx.fillStyle = '#c89f65';
+      for (let i = 0; i < 90; i++) {
+        const t = i / 90;
+        const px = 80 + t * 870 + Math.sin(i * 5) * 26;
+        const py = 960 - t * 890 + Math.cos(i * 7) * 26;
+        gctx.beginPath();
+        gctx.arc(px, py, 2.5 + (i % 3), 0, Math.PI * 2);
+        gctx.fill();
+      }
+
+      const groundTex = new THREE.CanvasTexture(texCanvas);
+      groundTex.anisotropy = 4;
+
+      const groundGeo = new THREE.PlaneGeometry(ARENA_HALF_SIZE * 2 + 56, ARENA_HALF_SIZE * 2 + 56);
+      const groundMat = new THREE.MeshStandardMaterial({
+        map: groundTex,
+        roughness: 0.92,
+        metalness: 0.02
+      });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+    }
+    createCountryMeadowGround();
+
+    /**
+     * 컨트리 동심 세계 3D 소품 배치:
+     * - 경기장 외곽의 귀여운 나무 울타리
+     * - 둥글둥글한 로우폴리 동화 나무 (민트그린/애플그린/가을골드 수관)
+     * - 빨간 지붕 시골 오두막집 & 천천히 돌아가는 나무 풍차
+     * - 빨간/분홍 물방울 버섯과 살랑살랑 흔들리는 파스텔 들꽃
+     * - 하늘에 두둥실 떠다니는 뭉게구름
+     */
+    function buildCountryEnvironmentProps() {
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xa47148, roughness: 0.8 });
+      const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x7f5539, roughness: 0.85 });
+      const creamWallMat = new THREE.MeshStandardMaterial({ color: 0xfff8e8, roughness: 0.75 });
+      const redRoofMat = new THREE.MeshStandardMaterial({ color: 0xe05a47, roughness: 0.65 });
+      const peachRoofMat = new THREE.MeshStandardMaterial({ color: 0xf2845c, roughness: 0.65 });
+
+      // 1) 경기장 외곽 귀여운 나무 울타리 (전투 영역 바깥 경계 표시)
+      const fenceBound = ARENA_HALF_SIZE + 1.15;
+      const postSpacing = 3.25;
+      const postGeo = new THREE.BoxGeometry(0.28, 1.15, 0.28);
+      const railGeoX = new THREE.BoxGeometry(postSpacing, 0.14, 0.12);
+      const railGeoZ = new THREE.BoxGeometry(0.12, 0.14, postSpacing);
+
+      for (let pos = -fenceBound; pos <= fenceBound; pos += postSpacing) {
+        // 상단/하단 울타리
+        [-fenceBound, fenceBound].forEach((zPos) => {
+          const post = new THREE.Mesh(postGeo, woodMat);
+          post.position.set(pos, 0.57, zPos);
+          post.castShadow = true;
+          post.receiveShadow = true;
+          scene.add(post);
+
+          if (pos + postSpacing <= fenceBound + 0.1) {
+            [0.36, 0.78].forEach((ry) => {
+              const rail = new THREE.Mesh(railGeoX, darkWoodMat);
+              rail.position.set(pos + postSpacing * 0.5, ry, zPos);
+              rail.castShadow = true;
+              scene.add(rail);
+            });
+          }
+        });
+
+        // 좌측/우측 울타리
+        [-fenceBound, fenceBound].forEach((xPos) => {
+          const post = new THREE.Mesh(postGeo, woodMat);
+          post.position.set(xPos, 0.57, pos);
+          post.castShadow = true;
+          post.receiveShadow = true;
+          scene.add(post);
+
+          if (pos + postSpacing <= fenceBound + 0.1) {
+            [0.36, 0.78].forEach((ry) => {
+              const rail = new THREE.Mesh(railGeoZ, darkWoodMat);
+              rail.position.set(xPos, ry, pos + postSpacing * 0.5);
+              rail.castShadow = true;
+              scene.add(rail);
+            });
+          }
+        });
+      }
+
+      // 2) 동글동글한 파스텔 로우폴리 나무 생성 헬퍼
+      const canopyColors = [0x6ecb63, 0x88d46c, 0xa3d95b, 0xf6bd60];
+      function addFluffyTree(x, z, scale = 1, colorIdx = 0) {
+        const tree = new THREE.Group();
+        tree.position.set(x, 0, z);
+        tree.scale.setScalar(scale);
+
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.8, 10), darkWoodMat);
+        trunk.position.y = 0.9;
+        trunk.castShadow = true;
+        trunk.receiveShadow = true;
+        tree.add(trunk);
+
+        const leafMat = new THREE.MeshStandardMaterial({
+          color: canopyColors[colorIdx % canopyColors.length],
+          roughness: 0.78
+        });
+
+        const puffs = [
+          [0, 2.35, 0, 1.35],
+          [-0.78, 1.95, 0.35, 0.95],
+          [0.78, 2.0, -0.3, 0.98],
+          [0.15, 2.05, 0.78, 0.9]
+        ];
+        puffs.forEach(([px, py, pz, pr]) => {
+          const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(pr, 1), leafMat);
+          puff.position.set(px, py, pz);
+          puff.castShadow = true;
+          puff.receiveShadow = true;
+          tree.add(puff);
+        });
+
+        scene.add(tree);
+      }
+
+      // 3) 빨간 지붕 컨트리 오두막집 생성 헬퍼
+      function addCountryCottage(x, z, rotY = 0, usePeachRoof = false) {
+        const house = new THREE.Group();
+        house.position.set(x, 0, z);
+        house.rotation.y = rotY;
+
+        const base = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.3, 2.8), creamWallMat);
+        base.position.y = 1.15;
+        base.castShadow = true;
+        base.receiveShadow = true;
+        house.add(base);
+
+        // 삼각 지붕
+        const roofGeo = new THREE.ConeGeometry(2.75, 1.75, 4);
+        const roof = new THREE.Mesh(roofGeo, usePeachRoof ? peachRoofMat : redRoofMat);
+        roof.position.y = 3.1;
+        roof.rotation.y = Math.PI / 4;
+        roof.castShadow = true;
+        house.add(roof);
+
+        // 작은 굴뚝
+        const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.1, 0.45), darkWoodMat);
+        chimney.position.set(0.85, 3.2, -0.4);
+        chimney.castShadow = true;
+        house.add(chimney);
+
+        // 나무 문 & 노란 불빛 창문
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.25, 0.12), darkWoodMat);
+        door.position.set(0, 0.62, 1.42);
+        house.add(door);
+
+        const winMat = new THREE.MeshStandardMaterial({
+          color: 0xffe066,
+          emissive: 0xffb703,
+          emissiveIntensity: 0.35
+        });
+        [-0.95, 0.95].forEach((wx) => {
+          const win = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.12), winMat);
+          win.position.set(wx, 1.35, 1.42);
+          house.add(win);
+        });
+
+        scene.add(house);
+      }
+
+      // 4) 돌아가는 나무 풍차 생성 헬퍼
+      function addCountryWindmill(x, z) {
+        const mill = new THREE.Group();
+        mill.position.set(x, 0, z);
+
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.65, 5.2, 12), creamWallMat);
+        tower.position.y = 2.6;
+        tower.castShadow = true;
+        tower.receiveShadow = true;
+        mill.add(tower);
+
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(1.45, 1.4, 12), redRoofMat);
+        cap.position.y = 5.85;
+        cap.castShadow = true;
+        mill.add(cap);
+
+        const hub = new THREE.Group();
+        hub.position.set(0, 4.45, 1.35);
+        mill.add(hub);
+
+        const hubNose = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), darkWoodMat);
+        hub.add(hubNose);
+
+        const sailMat = new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.6 });
+        for (let i = 0; i < 4; i++) {
+          const arm = new THREE.Group();
+          arm.rotation.z = (Math.PI / 2) * i;
+
+          const spar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.1, 0.14), darkWoodMat);
+          spar.position.y = 1.55;
+          arm.add(spar);
+
+          const sail = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.2, 0.06), sailMat);
+          sail.position.set(0.32, 1.85, 0.04);
+          sail.castShadow = true;
+          arm.add(sail);
+
+          hub.add(arm);
+        }
+
+        scene.add(mill);
+        worldProps.windmillBlades.push(hub);
+      }
+
+      // 울타리 바깥 언덕에 오두막, 풍차, 나무 숲 배치
+      addCountryCottage(-33, -29, 0.45, false);
+      addCountryCottage(32, -31, -0.5, true);
+      addCountryWindmill(-34, 24);
+      addCountryCottage(33, 28, -2.4, false);
+
+      const treeCoords = [
+        [-30, -18, 1.15, 0], [-32, -6, 0.95, 1], [-31, 9, 1.2, 2], [-29, 32, 1.05, 3],
+        [30, -19, 1.1, 1], [32, -4, 1.25, 0], [30, 12, 0.95, 3], [29, 33, 1.15, 2],
+        [-18, -31, 1.1, 2], [-4, -33, 1.25, 0], [11, -31, 1.0, 3], [22, -33, 1.15, 1],
+        [-19, 31, 1.05, 1], [-5, 33, 1.2, 3], [12, 31, 1.1, 0], [21, 33, 0.95, 2]
+      ];
+      treeCoords.forEach(([tx, tz, ts, tc]) => addFluffyTree(tx, tz, ts, tc));
+
+      // 5) 빨간/살구 물방울 버섯 (울타리 안팎에 아기자기하게 배치, 충돌 없음)
+      const capGeo = new THREE.SphereGeometry(0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+      const stemGeo = new THREE.CylinderGeometry(0.12, 0.16, 0.34, 10);
+      const dotGeo = new THREE.SphereGeometry(0.06, 8, 8);
+      const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+      for (let i = 0; i < 18; i++) {
+        const ang = (i / 18) * Math.PI * 2 + 0.2;
+        const rad = i % 2 === 0 ? ARENA_HALF_SIZE - 1.4 : ARENA_HALF_SIZE + 2.6;
+        const mx = Math.cos(ang) * rad;
+        const mz = Math.sin(ang) * rad;
+
+        const mush = new THREE.Group();
+        mush.position.set(mx, 0, mz);
+        mush.scale.setScalar(0.85 + (i % 3) * 0.22);
+
+        const stem = new THREE.Mesh(stemGeo, creamWallMat);
+        stem.position.y = 0.17;
+        mush.add(stem);
+
+        const cap = new THREE.Mesh(capGeo, i % 2 === 0 ? redRoofMat : peachRoofMat);
+        cap.position.y = 0.28;
+        cap.castShadow = true;
+        mush.add(cap);
+
+        [[0.18, 0.45, 0.15], [-0.18, 0.44, -0.14], [0, 0.58, 0]].forEach(([dx, dy, dz]) => {
+          const dot = new THREE.Mesh(dotGeo, dotMat);
+          dot.position.set(dx, dy, dz);
+          mush.add(dot);
+        });
+
+        scene.add(mush);
+      }
+
+      // 6) 살랑살랑 흔들리는 파스텔 들꽃 (민들레 노랑, 데이지 하양, 코랄 핑크)
+      const flowerPetalColors = [0xffe066, 0xffffff, 0xff9ebb, 0xffb703];
+      const flowerCenterMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+      const flowerStemMat = new THREE.MeshStandardMaterial({ color: 0x558b2f, roughness: 0.8 });
+
+      for (let i = 0; i < 65; i++) {
+        // 전투 중앙부는 비워두고 초원 곳곳에 자연스럽게 분포
+        const ang = i * 2.39996; // 황금각 분포
+        const rad = 5.5 + ((i * 7.3) % (ARENA_HALF_SIZE + 5));
+        const fx = Math.cos(ang) * rad;
+        const fz = Math.sin(ang) * rad;
+
+        const flower = new THREE.Group();
+        flower.position.set(fx, 0, fz);
+
+        const fStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.34, 6), flowerStemMat);
+        fStem.position.y = 0.17;
+        flower.add(fStem);
+
+        const blossom = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.14, 0.07, 7),
+          new THREE.MeshBasicMaterial({ color: flowerPetalColors[i % flowerPetalColors.length] })
+        );
+        blossom.position.y = 0.34;
+        flower.add(blossom);
+
+        const center = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), flowerCenterMat);
+        center.position.y = 0.37;
+        flower.add(center);
+
+        scene.add(flower);
+        worldProps.flowers.push({ group: flower, phase: i * 0.7 });
+      }
+
+      // 7) 따뜻한 파스텔 하늘에 떠다니는 뭉게구름
+      const cloudMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xfff8e7,
+        emissiveIntensity: 0.25,
+        roughness: 0.9
+      });
+      for (let i = 0; i < 12; i++) {
+        const cloud = new THREE.Group();
+        const cx = -48 + i * 9;
+        const cy = 22 + (i % 4) * 3.2;
+        const cz = -42 + ((i * 17) % 84);
+        cloud.position.set(cx, cy, cz);
+
+        const puffSpecs = [
+          [0, 0, 0, 2.2],
+          [-1.7, -0.35, 0.2, 1.55],
+          [1.75, -0.3, -0.2, 1.65],
+          [0.4, 0.65, 0.3, 1.45]
+        ];
+        puffSpecs.forEach(([px, py, pz, pr]) => {
+          const p = new THREE.Mesh(new THREE.SphereGeometry(pr, 12, 10), cloudMat);
+          p.position.set(px, py, pz);
+          cloud.add(p);
+        });
+
+        scene.add(cloud);
+        worldProps.clouds.push({ group: cloud, speed: 0.45 + (i % 3) * 0.22 });
+      }
+    }
+    buildCountryEnvironmentProps();
+
+    // 햇살 오라 3D 메시 (초원 위에서 선명하게 보이도록 따뜻한 금빛-주황 링)
+    const auraGeo = new THREE.RingGeometry(0.12, 1, 40);
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.26
+    });
+    const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+    auraMesh.rotation.x = -Math.PI / 2;
+    auraMesh.position.y = 0.05;
+    auraMesh.visible = false;
+    scene.add(auraMesh);
+
+    /**
+     * 3D 포차코 캐릭터 생성 함수
+     * - 흰색 머리 & 통통한 몸통
+     * - 움직일 때 흔들리는 검은색 처진 귀
+     * - 귀여운 검은 눈, 작은 코/주둥이, 체크 패턴 목줄, 꼬리
+     */
+    function createPochacco3D() {
+      const root = new THREE.Group();
+
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+      const blackMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
+      const pinkMat = new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.5 });
+      const collarMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+      const bellMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.25 });
+
+      // 통통한 몸통
+      const bodyGeo = new THREE.SphereGeometry(0.72, 24, 20);
+      bodyGeo.scale(1.05, 0.9, 1.0);
+      const body = new THREE.Mesh(bodyGeo, whiteMat);
+      body.position.set(0, 0.68, 0);
+      body.castShadow = true;
+      root.add(body);
+
+      // 체크 목줄 + 방울
+      const collarGeo = new THREE.TorusGeometry(0.58, 0.08, 12, 28);
+      const collar = new THREE.Mesh(collarGeo, collarMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 1.18, 0);
+      root.add(collar);
+
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 14), bellMat);
+      bell.position.set(0, 1.1, 0.62);
+      root.add(bell);
+
+      // 머리 그룹
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.62, 0.06);
+      root.add(headGroup);
+
+      const headGeo = new THREE.SphereGeometry(0.84, 28, 24);
+      headGeo.scale(1.12, 0.94, 1.0);
+      const head = new THREE.Mesh(headGeo, whiteMat);
+      head.castShadow = true;
+      headGroup.add(head);
+
+      // 귀여운 검은 눈 (좌/우)
+      const eyeGeo = new THREE.SphereGeometry(0.11, 14, 14);
+      eyeGeo.scale(0.95, 1.25, 0.6);
+      const leftEye = new THREE.Mesh(eyeGeo, blackMat);
+      leftEye.position.set(-0.34, 0.04, 0.78);
+      headGroup.add(leftEye);
+
+      const rightEye = new THREE.Mesh(eyeGeo, blackMat);
+      rightEye.position.set(0.34, 0.04, 0.78);
+      headGroup.add(rightEye);
+
+      // 눈 반짝임 하이라이트
+      const shineGeo = new THREE.SphereGeometry(0.035, 8, 8);
+      const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const lShine = new THREE.Mesh(shineGeo, shineMat);
+      lShine.position.set(-0.31, 0.08, 0.83);
+      const rShine = new THREE.Mesh(shineGeo, shineMat);
+      rShine.position.set(0.37, 0.08, 0.83);
+      headGroup.add(lShine, rShine);
+
+      // 분홍 볼터치
+      const cheekGeo = new THREE.SphereGeometry(0.11, 12, 12);
+      cheekGeo.scale(1.2, 0.7, 0.4);
+      const lCheek = new THREE.Mesh(cheekGeo, pinkMat);
+      lCheek.position.set(-0.48, -0.14, 0.72);
+      const rCheek = new THREE.Mesh(cheekGeo, pinkMat);
+      rCheek.position.set(0.48, -0.14, 0.72);
+      headGroup.add(lCheek, rCheek);
+
+      // 작은 코 & 주둥이 (입 없음 - 포차코 특징)
+      const noseGeo = new THREE.SphereGeometry(0.09, 12, 12);
+      noseGeo.scale(1.25, 0.85, 0.8);
+      const nose = new THREE.Mesh(noseGeo, blackMat);
+      nose.position.set(0, -0.1, 0.86);
+      headGroup.add(nose);
+
+      // 검은색 처진 귀 (좌/우) - Three.js r128 호환 캡슐형(원기둥 + 양 끝 반구)
+      function createFloppyEarMesh() {
+        const earContainer = new THREE.Group();
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.58, 14), blackMat);
+        cyl.castShadow = true;
+        earContainer.add(cyl);
+
+        const topCap = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), blackMat);
+        topCap.position.y = 0.29;
+        topCap.castShadow = true;
+        earContainer.add(topCap);
+
+        const bottomCap = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), blackMat);
+        bottomCap.position.y = -0.29;
+        bottomCap.castShadow = true;
+        earContainer.add(bottomCap);
+
+        return earContainer;
+      }
+
+      const leftEarPivot = new THREE.Group();
+      leftEarPivot.position.set(-0.82, 0.16, 0.02);
+      const leftEarMesh = createFloppyEarMesh();
+      leftEarMesh.position.set(-0.08, -0.34, 0);
+      leftEarMesh.rotation.z = 0.24;
+      leftEarPivot.add(leftEarMesh);
+      headGroup.add(leftEarPivot);
+
+      const rightEarPivot = new THREE.Group();
+      rightEarPivot.position.set(0.82, 0.16, 0.02);
+      const rightEarMesh = createFloppyEarMesh();
+      rightEarMesh.position.set(0.08, -0.34, 0);
+      rightEarMesh.rotation.z = -0.24;
+      rightEarPivot.add(rightEarMesh);
+      headGroup.add(rightEarPivot);
+
+      // 짧은 발 4개
+      const pawGeo = new THREE.SphereGeometry(0.22, 14, 12);
+      pawGeo.scale(1.0, 0.7, 1.2);
+      const paws = [
+        [-0.42, 0.16, 0.42],
+        [0.42, 0.16, 0.42],
+        [-0.42, 0.16, -0.42],
+        [0.42, 0.16, -0.42]
+      ];
+      paws.forEach(([px, py, pz]) => {
+        const paw = new THREE.Mesh(pawGeo, whiteMat);
+        paw.position.set(px, py, pz);
+        paw.castShadow = true;
+        root.add(paw);
+      });
+
+      // 꼬리
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.82, -0.68);
+      const tailMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), whiteMat);
+      tailMesh.position.set(0, 0.1, -0.12);
+      tailPivot.add(tailMesh);
+      root.add(tailPivot);
+
+      scene.add(root);
+
+      player.meshGroup = root;
+      player.leftEar = leftEarPivot;
+      player.rightEar = rightEarPivot;
+      player.tail = tailPivot;
+    }
+
+    createPochacco3D();
+
+    // 카메라 Orbit 드래그 제어 (마우스 & 터치)
+    let camYaw = 0; // 좌우 회전각
+    let isDraggingCam = false;
+    let prevPointerX = 0;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (gameState.mode !== 'PLAYING') return;
+      isDraggingCam = true;
+      prevPointerX = e.clientX;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDraggingCam) return;
+      const dx = e.clientX - prevPointerX;
+      prevPointerX = e.clientX;
+      camYaw -= dx * 0.008;
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDraggingCam = false;
+    });
+
+    document.getElementById('btn-toggle-view').addEventListener('click', () => {
+      gameState.cameraMode = gameState.cameraMode === 'QUARTER' ? 'TOP' : 'QUARTER';
+      showToast(gameState.cameraMode === 'TOP' ? '탑다운 시점으로 전환되었습니다.' : '쿼터뷰 시점으로 전환되었습니다.');
+    });
+
+    // =========================================================================
+    // 3. 입력 처리 (WASD, 방향키, 모바일 터치 버튼)
+    // =========================================================================
+    const keys = {};
+    const touchDirs = { up: false, down: false, left: false, right: false };
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+
+      // 퀴즈 모달에서 Enter 키로 주관식 제출 지원
+      if (gameState.mode === 'QUIZ' && e.key === 'Enter') {
+        const numContainer = document.getElementById('quiz-numeric-container');
+        const submitBtn = document.getElementById('quiz-numeric-submit');
+        if (!numContainer.classList.contains('hidden') && !submitBtn.disabled) {
+          handleNumericQuizSubmit();
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.key.toLowerCase()] = false;
+    });
+
+    document.querySelectorAll('.touch-btn').forEach((btn) => {
+      const dir = btn.dataset.dir;
+      const setDir = (val) => { touchDirs[dir] = val; };
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); setDir(true); });
+      btn.addEventListener('pointerup', () => setDir(false));
+      btn.addEventListener('pointerleave', () => setDir(false));
+      btn.addEventListener('pointercancel', () => setDir(false));
+    });
+
+    // =========================================================================
+    // 4. 초등 3학년 2학기 수학 문제 생성기 (100% 수학적 검증)
+    // =========================================================================
+    function randInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function pickRandom(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function gcd(a, b) {
+      let x = Math.abs(a), y = Math.abs(b);
+      while (y !== 0) {
+        const t = y;
+        y = x % y;
+        x = t;
+      }
+      return x || 1;
+    }
+
+    /**
+     * 초등 3학년 2학기 단원별 수학 문제 생성
+     * - 1단원: 곱셈 (세 자리 수 × 한 자리 수, 두 자리 수 × 두 자리 수)
+     * - 2단원: 나눗셈 (나눗셈과 나머지)
+     * - 3단원: 원 (반지름과 지름의 관계: 지름 = 반지름 × 2)
+     * - 4단원: 분수 (분수의 크기 비교, 전체와 부분)
+     * - 5단원: 들이와 무게 / 소수 (소수 첫째 자리, 소수의 크기 비교)
+     * - 6단원: 그림그래프 (그림그래프 읽고 합/차 구하기)
+     */
+    function generateGrade3Sem2Question() {
+      const generators = [
+        genMultiplication3x1,
+        genMultiplication2x2,
+        genDivisionRemainder,
+        genCircleRadiusDiameter,
+        genFractionComparison,
+        genDecimalComparison,
+        genPictographReading
+      ];
+      return pickRandom(generators)();
+    }
+
+    // [1단원] 세 자리 수 × 한 자리 수
+    function genMultiplication3x1() {
+      const a = randInt(112, 489);
+      const b = randInt(2, 9);
+      const ans = a * b;
+      const isMultipleChoice = Math.random() < 0.6;
+
+      const distractors = new Set();
+      while (distractors.size < 3) {
+        const delta = pickRandom([-20, -10, 10, 20, -100, 100, -b, b]);
+        const cand = ans + delta;
+        if (cand > 0 && cand !== ans) distractors.add(cand);
+      }
+
+      return {
+        topic: '1. 곱셈 (세 자리 수 × 한 자리 수)',
+        type: isMultipleChoice ? 'MC' : 'NUM',
+        question: `다음 곱셈을 계산해 보세요.\n${a} × ${b} = ?`,
+        visualHtml: null,
+        answer: ans,
+        options: isMultipleChoice ? shuffleArray([ans, ...distractors]) : null,
+        explanation: `${a} × ${b} = ${ans}입니다.`
+      };
+    }
+
+    // [1단원] 두 자리 수 × 두 자리 수
+    function genMultiplication2x2() {
+      const a = randInt(12, 48);
+      const b = randInt(11, 29);
+      const ans = a * b;
+      const isMultipleChoice = Math.random() < 0.65;
+
+      const distractors = new Set();
+      while (distractors.size < 3) {
+        const delta = pickRandom([-30, -15, 15, 30, -a, b * 2]);
+        const cand = ans + delta;
+        if (cand > 0 && cand !== ans) distractors.add(cand);
+      }
+
+      return {
+        topic: '1. 곱셈 (두 자리 수 × 두 자리 수)',
+        type: isMultipleChoice ? 'MC' : 'NUM',
+        question: `포차코가 간식 상자 ${a}개를 준비했습니다. 한 상자에 간식이 ${b}개씩 들어 있다면 간식은 모두 몇 개일까요?`,
+        visualHtml: null,
+        answer: ans,
+        options: isMultipleChoice ? shuffleArray([ans, ...distractors]) : null,
+        explanation: `${a} × ${b} = ${ans}(개)입니다.`
+      };
+    }
+
+    // [2단원] 나눗셈 (몫과 나머지)
+    function genDivisionRemainder() {
+      const divisor = randInt(3, 8);
+      const quotient = randInt(6, 18);
+      const remainder = randInt(1, divisor - 1);
+      const dividend = divisor * quotient + remainder;
+      const askRemainder = Math.random() < 0.5;
+
+      const ans = askRemainder ? remainder : quotient;
+      const distractors = new Set();
+      while (distractors.size < 3) {
+        const cand = askRemainder ? randInt(0, divisor) : quotient + pickRandom([-2, -1, 1, 2, 3]);
+        if (cand >= 0 && cand !== ans) distractors.add(cand);
+      }
+
+      return {
+        topic: '2. 나눗셈 (몫과 나머지)',
+        type: 'MC',
+        question: askRemainder
+          ? `사탕 ${dividend}개를 한 봉지에 ${divisor}개씩 담아 포장하려고 합니다. 남는 사탕(나머지)은 몇 개일까요?`
+          : `${dividend} ÷ ${divisor}을 계산했을 때 몫은 얼마일까요?`,
+        visualHtml: null,
+        answer: ans,
+        options: shuffleArray([ans, ...distractors]),
+        explanation: `${dividend} ÷ ${divisor} = 몫 ${quotient}, 나머지 ${remainder}이므로 정답은 ${ans}입니다.`
+      };
+    }
+
+    // [3단원] 원 (반지름과 지름)
+    function genCircleRadiusDiameter() {
+      const askDiameter = Math.random() < 0.55;
+      const radius = randInt(3, 18);
+      const diameter = radius * 2;
+
+      const ans = askDiameter ? diameter : radius;
+      const distractors = new Set();
+      while (distractors.size < 3) {
+        const cand = askDiameter
+          ? diameter + pickRandom([-4, -2, 2, 4, radius])
+          : radius + pickRandom([-3, -1, 1, 2, diameter]);
+        if (cand > 0 && cand !== ans) distractors.add(cand);
+      }
+
+      const visualHtml = `
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-4 bg-slate-900/80 rounded-xl p-3 border border-slate-700">
+          <svg width="130" height="130" viewBox="0 0 130 130" class="shrink-0">
+            <circle cx="65" cy="65" r="52" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="3" />
+            <circle cx="65" cy="65" r="3.5" fill="#facc15" />
+            ${askDiameter
+              ? `<line x1="13" y1="65" x2="117" y2="65" stroke="#fde047" stroke-width="2.5" stroke-dasharray="4,2" />
+                 <text x="65" y="56" text-anchor="middle" fill="#fde047" font-size="12" font-weight="bold">지름 = ?</text>`
+              : `<line x1="65" y1="65" x2="117" y2="65" stroke="#4ade80" stroke-width="2.5" />
+                 <text x="91" y="56" text-anchor="middle" fill="#4ade80" font-size="12" font-weight="bold">반지름</text>`}
+          </svg>
+          <div class="text-xs sm:text-sm text-slate-300 space-y-1">
+            <div class="font-bold text-sky-300">원 성질 기억하기</div>
+            <div>• 한 원에서 <b>지름</b>은 <b>반지름의 2배</b>예요.</div>
+            <div>• 한 원에서 <b>반지름</b>은 <b>지름의 절반(÷2)</b>이에요.</div>
+          </div>
+        </div>
+      `;
+
+      return {
+        topic: '3. 원 (반지름과 지름)',
+        type: 'MC',
+        question: askDiameter
+          ? `반지름이 ${radius} cm인 원의 지름은 몇 cm일까요?`
+          : `지름이 ${diameter} cm인 원의 반지름은 몇 cm일까요?`,
+        visualHtml,
+        answer: ans,
+        options: shuffleArray([ans, ...distractors]),
+        explanation: askDiameter
+          ? `지름 = 반지름 × 2 = ${radius} × 2 = ${diameter} (cm)`
+          : `반지름 = 지름 ÷ 2 = ${diameter} ÷ 2 = ${radius} (cm)`
+      };
+    }
+
+    // [4단원] 분수 (분모가 같은 분수의 크기 비교)
+    function genFractionComparison() {
+      const denom = randInt(5, 10);
+      const n1 = randInt(1, denom - 2);
+      let n2 = randInt(2, denom - 1);
+      if (n2 === n1) n2 = n1 + 1 <= denom - 1 ? n1 + 1 : n1 - 1;
+
+      const largerFrac = n1 > n2 ? `${n1}/${denom}` : `${n2}/${denom}`;
+      const smallerFrac = n1 > n2 ? `${n2}/${denom}` : `${n1}/${denom}`;
+
+      const candidates = new Set([largerFrac, smallerFrac]);
+      for (let k = 1; k < denom && candidates.size < 4; k++) {
+        candidates.add(`${k}/${denom}`);
+      }
+      while (candidates.size < 4) {
+        candidates.add(`${randInt(1, 9)}/${randInt(6, 12)}`);
+      }
+
+      const visualHtml = `
+        <div class="flex items-center justify-around gap-4 bg-slate-900/80 rounded-xl p-3 border border-slate-700 text-xs">
+          <div class="text-center">
+            <div class="font-bold text-amber-300 mb-1">${n1}/${denom}</div>
+            <div class="flex border border-slate-500 rounded overflow-hidden h-5 w-28">
+              ${Array.from({ length: denom }).map((_, idx) =>
+                `<div class="flex-1 ${idx < n1 ? 'bg-amber-400' : 'bg-slate-800'} border-r last:border-r-0 border-slate-600"></div>`
+              ).join('')}
+            </div>
+          </div>
+          <div class="text-center">
+            <div class="font-bold text-emerald-300 mb-1">${n2}/${denom}</div>
+            <div class="flex border border-slate-500 rounded overflow-hidden h-5 w-28">
+              ${Array.from({ length: denom }).map((_, idx) =>
+                `<div class="flex-1 ${idx < n2 ? 'bg-emerald-400' : 'bg-slate-800'} border-r last:border-r-0 border-slate-600"></div>`
+              ).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      return {
+        topic: '4. 분수 (분수의 크기 비교)',
+        type: 'MC',
+        question: `두 분수 ${n1}/${denom}과 ${n2}/${denom} 중에서 크기가 더 큰 분수는 무엇일까요?`,
+        visualHtml,
+        answer: largerFrac,
+        options: shuffleArray([...candidates]),
+        explanation: `분모가 ${denom}으로 같을 때는 분자가 큰 분수가 더 큽니다. 따라서 ${largerFrac}가 더 큽니다.`
+      };
+    }
+
+    // [5단원] 소수 (소수 첫째 자리 덧셈/뺄셈/크기 비교)
+    function genDecimalComparison() {
+      const aTenths = randInt(12, 48); // 예: 1.2 ~ 4.8
+      const bTenths = randInt(11, 35);
+      const isAdd = Math.random() < 0.6;
+      const ansTenths = isAdd ? aTenths + bTenths : Math.abs(aTenths - bTenths);
+      const x = isAdd ? aTenths : Math.max(aTenths, bTenths);
+      const y = isAdd ? bTenths : Math.min(aTenths, bTenths);
+
+      const fmt = (t) => (t / 10).toFixed(1);
+      const ansStr = fmt(ansTenths);
+      const isMC = Math.random() < 0.55;
+
+      const distractorSet = new Set();
+      for (const delta of [-3, -1, 1, 2, 10]) {
+        const c = ansTenths + delta;
+        if (c > 0 && fmt(c) !== ansStr) {
+          distractorSet.add(fmt(c));
+        }
+        if (distractorSet.size === 3) break;
+      }
+
+      return {
+        topic: '5. 소수 (소수의 계산)',
+        type: isMC ? 'MC' : 'NUM',
+        question: isAdd
+          ? `소수의 덧셈을 계산해 보세요.\n${fmt(x)} + ${fmt(y)} = ?`
+          : `소수의 뺄셈을 계산해 보세요.\n${fmt(x)} - ${fmt(y)} = ?`,
+        visualHtml: null,
+        answer: Number(ansStr),
+        options: isMC ? shuffleArray([ansStr, ...distractorSet]) : null,
+        explanation: `${fmt(x)} ${isAdd ? '+' : '-'} ${fmt(y)} = ${ansStr}입니다.`
+      };
+    }
+
+    // [6단원] 그림그래프 읽기
+    function genPictographReading() {
+      const largeVal = 10;
+      const smallVal = 1;
+      const items = [
+        { name: '별사탕', large: randInt(1, 3), small: randInt(1, 4) },
+        { name: '초콜릿', large: randInt(1, 3), small: randInt(1, 4) },
+        { name: '젤리', large: randInt(1, 3), small: randInt(1, 4) }
+      ];
+
+      const totals = items.map((it) => ({
+        ...it,
+        total: it.large * largeVal + it.small * smallVal
+      }));
+
+      const modeType = pickRandom(['SUM_TWO', 'DIFF_TWO', 'SINGLE']);
+      let questionText = '';
+      let ans = 0;
+      let explanation = '';
+
+      if (modeType === 'SUM_TWO') {
+        const a = totals[0], b = totals[1];
+        ans = a.total + b.total;
+        questionText = `그림그래프를 보고 '${a.name}'와 '${b.name}'의 수의 합을 구해 보세요.`;
+        explanation = `${a.name}(${a.total}) + ${b.name}(${b.total}) = ${ans}입니다.`;
+      } else if (modeType === 'DIFF_TWO') {
+        const sorted = [...totals].sort((p, q) => q.total - p.total);
+        ans = sorted[0].total - sorted[1].total;
+        questionText = `그림그래프를 보고 가장 많은 '${sorted[0].name}'와 그다음 많은 '${sorted[1].name}'의 차를 구해 보세요.`;
+        explanation = `${sorted[0].name}(${sorted[0].total}) - ${sorted[1].name}(${sorted[1].total}) = ${ans}입니다.`;
+      } else {
+        const target = pickRandom(totals);
+        ans = target.total;
+        questionText = `그림그래프를 보고 '${target.name}'는 모두 몇 개인지 구해 보세요.`;
+        explanation = `큰 원(${largeVal}) ${target.large}개와 작은 원(${smallVal}) ${target.small}개이므로 ${ans}개입니다.`;
+      }
+
+      const visualHtml = `
+        <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-3 text-xs sm:text-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-700 text-amber-300 font-bold">
+            <span>📊 포차코 간식 조사 그림그래프</span>
+            <span>● = ${largeVal}개 , • = ${smallVal}개</span>
+          </div>
+          <div class="space-y-2">
+            ${totals.map((row) => `
+              <div class="flex items-center justify-between bg-slate-800/70 px-3 py-1.5 rounded-lg">
+                <span class="font-bold text-sky-200 w-20">${row.name}</span>
+                <span class="tracking-widest text-amber-300 font-black">
+                  ${'●'.repeat(row.large)}${'•'.repeat(row.small)}
+                </span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      const distractorSet = new Set();
+      while (distractorSet.size < 3) {
+        const cand = ans + pickRandom([-5, -2, 2, 5, 10]);
+        if (cand > 0 && cand !== ans) distractorSet.add(cand);
+      }
+
+      return {
+        topic: '6. 그림그래프',
+        type: 'MC',
+        question: questionText,
+        visualHtml,
+        answer: ans,
+        options: shuffleArray([ans, ...distractorSet]),
+        explanation
+      };
+    }
+
+    // =========================================================================
+    // 5. 레벨업 카드 UI & 수학 퀴즈 모달 제어
+    // =========================================================================
+    const levelupModal = document.getElementById('levelup-modal');
+    const quizModal = document.getElementById('quiz-modal');
+    const gameoverModal = document.getElementById('gameover-modal');
+
+    function openLevelUpModal() {
+      gameState.mode = 'LEVELUP';
+      document.getElementById('modal-level-num').textContent = gameState.level;
+
+      // 만렙(Lv.8) 미만인 능력 중 3개 무작위 추출
+      const pool = ABILITY_CATALOG.filter((ab) => (ownedAbilities[ab.id] || 0) < ab.maxLevel);
+      const choices = shuffleArray(pool).slice(0, 3);
+
+      const container = document.getElementById('ability-cards-container');
+      container.innerHTML = '';
+
+      if (choices.length === 0) {
+        // 모든 능력이 8레벨일 경우 보너스 체력/공격력 즉시 부여
+        player.maxHp += 30;
+        player.hp = Math.min(player.maxHp, player.hp + 30);
+        player.damageMultiplier += 0.2;
+        gameState.mode = 'PLAYING';
+        updateHUD();
+        return;
+      }
+
+      choices.forEach((ab) => {
+        const curLv = ownedAbilities[ab.id] || 0;
+        const nextLv = curLv + 1;
+        const isActive = ab.type === 'ACTIVE';
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `ability-card text-left bg-[#f7edd8] hover:bg-[#fffdf7] border-2 ${
+          isActive ? 'border-[#d97706] hover:border-[#b45309]' : 'border-[#65a30d] hover:border-[#4d7c0f]'
+        } rounded-2xl p-4 flex flex-col justify-between cursor-pointer shadow-sm`;
+
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-black ${
+                isActive ? 'bg-amber-200 text-[#78350f] border border-amber-400' : 'bg-[#dcfce7] text-[#365314] border border-[#86efac]'
+              }">${ab.badge}</span>
+              <span class="text-xs font-black text-[#b45309]">
+                ${curLv === 0 ? 'NEW! Lv.1' : `Lv.${curLv} → Lv.${nextLv}`}
+              </span>
+            </div>
+            <h3 class="text-lg font-black text-[#3b2613] mb-1.5">${ab.name}</h3>
+            <p class="text-xs text-[#6e4e30] leading-relaxed mb-3 font-medium">${ab.desc}</p>
+          </div>
+          <div class="bg-[#fffaf0] border border-[#cbb082] rounded-xl px-3 py-2 text-xs font-extrabold text-[#3d6b24]">
+            강화 효과: ${ab.levelEffect(nextLv)}
+          </div>
+        `;
+
+        card.addEventListener('click', () => {
+          openMathQuizForAbility(ab);
+        });
+
+        container.appendChild(card);
+      });
+
+      levelupModal.classList.remove('hidden');
+      levelupModal.classList.add('flex');
+    }
+
+    function openMathQuizForAbility(ability) {
+      gameState.mode = 'QUIZ';
+      gameState.pendingAbilityId = ability.id;
+      gameState.quizWrongPenalized = false;
+
+      levelupModal.classList.add('hidden');
+      levelupModal.classList.remove('flex');
+
+      const q = generateGrade3Sem2Question();
+      quizModal.dataset.expectedAnswer = String(q.answer);
+      quizModal.dataset.explanation = q.explanation;
+
+      document.getElementById('quiz-topic-badge').textContent = q.topic;
+      document.getElementById('quiz-format-badge').textContent = q.type === 'MC' ? '객관식 4지선다' : '주관식 입력';
+      const nextLv = (ownedAbilities[ability.id] || 0) + 1;
+      document.getElementById('quiz-target-ability').textContent = `획득 능력: ${ability.name} (Lv.${nextLv})`;
+      document.getElementById('quiz-question-text').textContent = q.question;
+
+      const visualBox = document.getElementById('quiz-visual-box');
+      if (q.visualHtml) {
+        visualBox.innerHTML = q.visualHtml;
+        visualBox.classList.remove('hidden');
+      } else {
+        visualBox.innerHTML = '';
+        visualBox.classList.add('hidden');
+      }
+
+      const mcContainer = document.getElementById('quiz-options-container');
+      const numContainer = document.getElementById('quiz-numeric-container');
+      const feedback = document.getElementById('quiz-feedback');
+      const retryBtn = document.getElementById('quiz-retry-btn');
+      const giveupBtn = document.getElementById('quiz-giveup-btn');
+
+      feedback.className = 'hidden rounded-2xl p-3.5 text-sm font-bold mb-4';
+      feedback.textContent = '';
+      retryBtn.classList.add('hidden');
+      giveupBtn.classList.add('hidden');
+
+      if (q.type === 'MC') {
+        mcContainer.innerHTML = '';
+        mcContainer.classList.remove('hidden');
+        numContainer.classList.add('hidden');
+        numContainer.classList.remove('flex');
+
+        q.options.forEach((opt, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'quiz-option-btn bg-[#f7edd8] hover:bg-amber-100 border-2 border-[#b5895a] hover:border-[#65a30d] rounded-xl px-4 py-3 text-left font-extrabold text-[#362210] flex items-center gap-3 cursor-pointer shadow-sm';
+          btn.innerHTML = `
+            <span class="w-7 h-7 rounded-lg bg-[#fffaf0] border border-[#b5895a] text-[#7c5836] flex items-center justify-center text-xs font-black shrink-0">${idx + 1}</span>
+            <span class="text-base">${opt}</span>
+          `;
+          btn.addEventListener('click', () => verifyQuizAnswer(String(opt)));
+          mcContainer.appendChild(btn);
+        });
+      } else {
+        mcContainer.classList.add('hidden');
+        numContainer.classList.remove('hidden');
+        numContainer.classList.add('flex');
+        const inputEl = document.getElementById('quiz-numeric-input');
+        const submitEl = document.getElementById('quiz-numeric-submit');
+        inputEl.value = '';
+        inputEl.disabled = false;
+        submitEl.disabled = false;
+        setTimeout(() => inputEl.focus(), 50);
+      }
+
+      quizModal.classList.remove('hidden');
+      quizModal.classList.add('flex');
+    }
+
+    function handleNumericQuizSubmit() {
+      const raw = document.getElementById('quiz-numeric-input').value.trim();
+      if (!raw) {
+        showQuizFeedback(false, '숫자를 입력한 뒤 정답 확인을 눌러 주세요!');
+        return;
+      }
+      verifyQuizAnswer(raw);
+    }
+
+    document.getElementById('quiz-numeric-submit').addEventListener('click', handleNumericQuizSubmit);
+
+    function verifyQuizAnswer(userInputStr) {
+      const expectedStr = quizModal.dataset.expectedAnswer;
+      const explanation = quizModal.dataset.explanation;
+
+      // 숫자 비교(예: 3.0 과 3 동일 처리) 및 문자열 비교 지원
+      const userNum = Number(userInputStr);
+      const expNum = Number(expectedStr);
+      const isCorrect = (!Number.isNaN(userNum) && !Number.isNaN(expNum))
+        ? Math.abs(userNum - expNum) < 1e-6
+        : userInputStr.trim() === expectedStr.trim();
+
+      // 선택지 및 입력 버튼 비활성화
+      document.querySelectorAll('.quiz-option-btn').forEach((b) => { b.disabled = true; });
+      document.getElementById('quiz-numeric-input').disabled = true;
+      document.getElementById('quiz-numeric-submit').disabled = true;
+
+      if (isCorrect) {
+        showQuizFeedback(true, `🎉 정답입니다! (${explanation}) 잠시 후 능력이 강화됩니다.`);
+        setTimeout(() => {
+          grantAbility(gameState.pendingAbilityId);
+          closeQuizAndResume();
+        }, 950);
+      } else {
+        // 오답 페널티: 체력 10 감소 (최소 1 유지)
+        if (!gameState.quizWrongPenalized) {
+          player.hp = Math.max(1, player.hp - 10);
+          gameState.quizWrongPenalized = true;
+          updateHUD();
+        }
+        showQuizFeedback(false, `❌ 아쉽지만 오답이에요! (${explanation}) 페널티로 체력이 10 감소했습니다.`);
+        document.getElementById('quiz-retry-btn').classList.remove('hidden');
+        document.getElementById('quiz-giveup-btn').classList.remove('hidden');
+      }
+    }
+
+    function showQuizFeedback(isGood, msg) {
+      const el = document.getElementById('quiz-feedback');
+      el.className = `rounded-2xl p-3.5 text-sm font-extrabold mb-4 ${
+        isGood
+          ? 'bg-[#e8f5d6] border-2 border-[#65a30d] text-[#2f5718]'
+          : 'bg-rose-100 border-2 border-rose-400 text-rose-800'
+      }`;
+      el.textContent = msg;
+    }
+
+    document.getElementById('quiz-retry-btn').addEventListener('click', () => {
+      const ab = ABILITY_CATALOG.find((a) => a.id === gameState.pendingAbilityId);
+      if (ab) openMathQuizForAbility(ab);
+    });
+
+    document.getElementById('quiz-giveup-btn').addEventListener('click', () => {
+      closeQuizAndResume();
+    });
+
+    function closeQuizAndResume() {
+      quizModal.classList.add('hidden');
+      quizModal.classList.remove('flex');
+      gameState.pendingAbilityId = null;
+      gameState.mode = 'PLAYING';
+      updateHUD();
+    }
+
+    function grantAbility(abilityId) {
+      if (!abilityId) return;
+      const curLv = ownedAbilities[abilityId] || 0;
+      const nextLv = Math.min(8, curLv + 1);
+      ownedAbilities[abilityId] = nextLv;
+
+      // 패시브 스탯 재계산 및 즉시 효과 반영
+      recalculatePlayerStats(abilityId, nextLv);
+      renderOwnedAbilitiesBar();
+      updateHUD();
+    }
+
+    function recalculatePlayerStats(justLeveledId, nextLv) {
+      const hasteLv = ownedAbilities['paws_haste'] || 0;
+      const snackLv = ownedAbilities['snack_heart'] || 0;
+      const treatLv = ownedAbilities['quick_treat'] || 0;
+      const bellLv = ownedAbilities['magnet_bell'] || 0;
+      const collarLv = ownedAbilities['power_collar'] || 0;
+      const auraLv = ownedAbilities['sun_aura'] || 0;
+
+      player.speed = player.baseSpeed * (1 + hasteLv * 0.1);
+      player.maxHp = 100 + snackLv * 25;
+      if (justLeveledId === 'snack_heart') {
+        player.hp = Math.min(player.maxHp, player.hp + 25);
+      } else {
+        player.hp = Math.min(player.maxHp, player.hp);
+      }
+
+      player.cooldownMultiplier = Math.max(0.35, 1 - treatLv * 0.08);
+      player.magnetRadius = 4.5 * (1 + bellLv * 0.25);
+      player.damageMultiplier = 1 + collarLv * 0.14;
+      player.areaMultiplier = 1 + collarLv * 0.06;
+
+      if (auraLv > 0) {
+        player.auraRadius = 2.6 + auraLv * 0.35;
+        player.auraDamage = 10 + auraLv * 7;
+        auraMesh.visible = true;
+        auraMesh.scale.set(player.auraRadius, player.auraRadius, 1);
+      } else {
+        auraMesh.visible = false;
+      }
+    }
+
+    function renderOwnedAbilitiesBar() {
+      const bar = document.getElementById('owned-abilities-bar');
+      bar.innerHTML = '';
+      Object.entries(ownedAbilities).forEach(([id, lv]) => {
+        const info = ABILITY_CATALOG.find((a) => a.id === id);
+        if (!info || lv <= 0) return;
+        const chip = document.createElement('span');
+        chip.className = 'px-2.5 py-0.5 rounded-full bg-[#fffaf0]/95 border border-[#9c6f44] text-[#4a3520] font-extrabold shadow-sm';
+        chip.textContent = `${info.name} Lv.${lv}`;
+        bar.appendChild(chip);
+      });
+    }
+
+    // =========================================================================
+    // 6. 전투 엔티티 (동화풍 몬스터: 도토리 뭉치 & 보라 꼬마박쥐, 투사체, 보석)
+    // =========================================================================
+    const projGeo = new THREE.SphereGeometry(0.28, 12, 12);
+    const gemGeo = new THREE.OctahedronGeometry(0.4, 0);
+
+    /**
+     * 따뜻한 초원 배경 위에서도 선명하게 구분되는 동화 장난감풍 몬스터 생성
+     * - 일반형: 갈색 갓을 쓴 심술궂은 밤송이/도토리 뭉치
+     * - 빠른형: 진보라색 동글동글 꼬마 박쥐 장난감
+     */
+    function createStorybookCritterMesh(isFast) {
+      const root = new THREE.Group();
+
+      if (isFast) {
+        // 진보라색 꼬마 박쥐 장난감
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x6d28d9, roughness: 0.45 });
+        const wingMat = new THREE.MeshStandardMaterial({ color: 0x4c1d95, roughness: 0.5, side: THREE.DoubleSide });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 14), bodyMat);
+        body.position.y = 0.85;
+        body.castShadow = true;
+        root.add(body);
+
+        const earGeo = new THREE.ConeGeometry(0.16, 0.36, 8);
+        [-0.28, 0.28].forEach((ex) => {
+          const ear = new THREE.Mesh(earGeo, bodyMat);
+          ear.position.set(ex, 1.45, 0);
+          root.add(ear);
+        });
+
+        const wingGeo = new THREE.BoxGeometry(0.65, 0.28, 0.08);
+        [-0.78, 0.78].forEach((wx, idx) => {
+          const wing = new THREE.Mesh(wingGeo, wingMat);
+          wing.position.set(wx, 0.92, 0);
+          wing.rotation.z = idx === 0 ? 0.35 : -0.35;
+          wing.castShadow = true;
+          root.add(wing);
+        });
+
+        [-0.22, 0.22].forEach((ex) => {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), eyeMat);
+          eye.position.set(ex, 0.92, 0.55);
+          root.add(eye);
+        });
+
+        return { root, flashMat: bodyMat };
+      } else {
+        // 갈색 모자를 쓴 심술궂은 밤톨/도토리 뭉치
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.5 });
+        const capMat = new THREE.MeshStandardMaterial({ color: 0x5c3317, roughness: 0.65 });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const pupilMat = new THREE.MeshBasicMaterial({ color: 0x1e1b18 });
+
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.76, 18, 14), bodyMat);
+        body.scale.set(1.05, 0.9, 1.05);
+        body.position.y = 0.72;
+        body.castShadow = true;
+        root.add(body);
+
+        const cap = new THREE.Mesh(
+          new THREE.SphereGeometry(0.82, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+          capMat
+        );
+        cap.position.y = 0.86;
+        cap.castShadow = true;
+        root.add(cap);
+
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.26, 8), capMat);
+        stem.position.y = 1.66;
+        root.add(stem);
+
+        [-0.26, 0.26].forEach((ex) => {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), eyeMat);
+          eye.position.set(ex, 0.76, 0.68);
+          root.add(eye);
+
+          const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), pupilMat);
+          pupil.position.set(ex, 0.76, 0.76);
+          root.add(pupil);
+        });
+
+        return { root, flashMat: bodyMat };
+      }
+    }
+
+    function spawnEnemy() {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = ARENA_HALF_SIZE + 2.2;
+      const x = Math.max(-ARENA_HALF_SIZE - 2.5, Math.min(ARENA_HALF_SIZE + 2.5, player.x + Math.cos(angle) * dist));
+      const z = Math.max(-ARENA_HALF_SIZE - 2.5, Math.min(ARENA_HALF_SIZE + 2.5, player.z + Math.sin(angle) * dist));
+
+      const isFast = Math.random() < 0.32;
+      const { root, flashMat } = createStorybookCritterMesh(isFast);
+      root.position.set(x, 0, z);
+      scene.add(root);
+
+      const scaleFactor = 1 + (gameState.level - 1) * 0.08;
+      enemies.push({
+        mesh: root,
+        mat: flashMat,
+        radius: isFast ? 0.74 : 0.88,
+        speed: isFast ? 5.6 + Math.random() * 1.4 : 3.4 + Math.random() * 1.3,
+        hp: Math.round((isFast ? 28 : 48) * scaleFactor),
+        damage: isFast ? 14 : 18,
+        xpValue: isFast ? 8 : 6,
+        hitFlash: 0,
+        hopPhase: Math.random() * Math.PI * 2
+      });
+    }
+
+    function findNearestEnemy() {
+      let nearest = null;
+      let minDist = Infinity;
+      for (const e of enemies) {
+        const d = Math.hypot(e.mesh.position.x - player.x, e.mesh.position.z - player.z);
+        if (d < minDist) {
+          minDist = d;
+          nearest = e;
+        }
+      }
+      return nearest;
+    }
+
+    function spawnProjectile(originX, originZ, angle, speed, damage, colorHex, scale = 1, life = 1.8) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.45,
+        roughness: 0.2
+      });
+      const mesh = new THREE.Mesh(projGeo, mat);
+      mesh.position.set(originX, 0.85, originZ);
+      mesh.scale.setScalar(scale);
+      scene.add(mesh);
+
+      projectiles.push({
+        mesh,
+        vx: Math.cos(angle) * speed,
+        vz: Math.sin(angle) * speed,
+        radius: 0.32 * scale,
+        damage,
+        life
+      });
+    }
+
+    function fireWeapons() {
+      const boneLv = ownedAbilities['bone_bolt'] || 0;
+      const burstLv = ownedAbilities['star_burst'] || 0;
+      const scale = player.areaMultiplier;
+
+      // 1) 기본 & 뼈다귀 탄환 (가장 가까운 적 추적 발사)
+      const target = findNearestEnemy();
+      if (target) {
+        const baseAngle = Math.atan2(target.mesh.position.z - player.z, target.mesh.position.x - player.x);
+        const count = 1 + (boneLv > 0 ? Math.floor((boneLv - 1) / 2) : 0);
+        const dmg = (24 + boneLv * 7) * player.damageMultiplier;
+        const spread = 0.16;
+
+        for (let i = 0; i < count; i++) {
+          const offset = (i - (count - 1) / 2) * spread;
+          spawnProjectile(player.x, player.z, baseAngle + offset, 19, dmg, 0x0284c7, scale, 1.8);
+        }
+      }
+
+      // 2) 별빛 방사탄 (다방향 발사)
+      if (burstLv > 0 && enemies.length > 0) {
+        const rays = 4 + burstLv;
+        const dmg = (16 + burstLv * 8) * player.damageMultiplier;
+        for (let i = 0; i < rays; i++) {
+          const ang = (Math.PI * 2 / rays) * i + gameState.elapsedTime;
+          spawnProjectile(player.x, player.z, ang, 14, dmg, 0xf97316, scale * 0.9, 1.35);
+        }
+      }
+    }
+
+    function spawnXpGem(x, z, value) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x0ea5e9,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.38,
+        roughness: 0.2
+      });
+      const mesh = new THREE.Mesh(gemGeo, mat);
+      mesh.position.set(x, 0.48, z);
+      scene.add(mesh);
+
+      gems.push({
+        mesh,
+        value,
+        magnetized: false
+      });
+    }
+
+    function addXp(amount) {
+      if (gameState.level >= MAX_LEVEL) return;
+      gameState.xp += amount;
+
+      while (gameState.xp >= gameState.xpToNext && gameState.level < MAX_LEVEL) {
+        gameState.xp -= gameState.xpToNext;
+        gameState.level += 1;
+        gameState.xpToNext = Math.round(20 + gameState.level * 12 + Math.pow(gameState.level, 1.35));
+        updateHUD();
+        openLevelUpModal();
+        break;
+      }
+      updateHUD();
+    }
+
+    // =========================================================================
+    // 7. 게임 루프 업데이트 & 카메라 추종
+    // =========================================================================
+    function updateGame(dt) {
+      if (gameState.mode !== 'PLAYING') return;
+
+      gameState.elapsedTime += dt;
+
+      // 1) 이동 벡터 계산 (WASD + 방향키 + 모바일 터치)
+      let ix = 0;
+      let iz = 0;
+      if (keys['w'] || keys['arrowup'] || touchDirs.up) iz -= 1;
+      if (keys['s'] || keys['arrowdown'] || touchDirs.down) iz += 1;
+      if (keys['a'] || keys['arrowleft'] || touchDirs.left) ix -= 1;
+      if (keys['d'] || keys['arrowright'] || touchDirs.right) ix += 1;
+
+      const isMoving = ix !== 0 || iz !== 0;
+      if (isMoving) {
+        // 대각선 정규화 + 카메라 회전각 반영
+        const len = Math.hypot(ix, iz);
+        const nx = ix / len;
+        const nz = iz / len;
+
+        const cosY = Math.cos(camYaw);
+        const sinY = Math.sin(camYaw);
+        const worldVx = nx * cosY + nz * sinY;
+        const worldVz = -nx * sinY + nz * cosY;
+
+        player.x += worldVx * player.speed * dt;
+        player.z += worldVz * player.speed * dt;
+
+        // 경기장 경계 제한
+        player.x = Math.max(-ARENA_HALF_SIZE, Math.min(ARENA_HALF_SIZE, player.x));
+        player.z = Math.max(-ARENA_HALF_SIZE, Math.min(ARENA_HALF_SIZE, player.z));
+
+        // 이동 방향 바라보기
+        const targetRotY = Math.atan2(worldVx, worldVz);
+        player.meshGroup.rotation.y = targetRotY;
+
+        // 포차코 귀 & 몸통 바운스 애니메이션
+        player.walkPhase += dt * 13;
+        player.meshGroup.position.y = Math.abs(Math.sin(player.walkPhase)) * 0.14;
+        if (player.leftEar && player.rightEar) {
+          const earSwing = Math.sin(player.walkPhase) * 0.28;
+          player.leftEar.rotation.x = earSwing;
+          player.rightEar.rotation.x = -earSwing;
+        }
+        if (player.tail) {
+          player.tail.rotation.y = Math.sin(player.walkPhase * 1.4) * 0.45;
+        }
+      } else {
+        player.meshGroup.position.y = THREE.MathUtils.lerp(player.meshGroup.position.y, 0, 0.2);
+        if (player.leftEar && player.rightEar) {
+          player.leftEar.rotation.x = THREE.MathUtils.lerp(player.leftEar.rotation.x, 0, 0.2);
+          player.rightEar.rotation.x = THREE.MathUtils.lerp(player.rightEar.rotation.x, 0, 0.2);
+        }
+      }
+
+      player.meshGroup.position.x = player.x;
+      player.meshGroup.position.z = player.z;
+
+      if (auraMesh.visible) {
+        auraMesh.position.x = player.x;
+        auraMesh.position.z = player.z;
+        auraMesh.rotation.z += dt * 0.8;
+      }
+
+      // 2) 자동 무기 발사
+      const baseInterval = 0.72 * player.cooldownMultiplier;
+      player.fireTimer += dt;
+      if (player.fireTimer >= baseInterval) {
+        fireWeapons();
+        player.fireTimer = 0;
+      }
+
+      // 3) 몬스터 스폰
+      const dynamicSpawnInterval = Math.max(0.32, gameState.spawnInterval - gameState.level * 0.025);
+      gameState.spawnTimer += dt;
+      if (gameState.spawnTimer >= dynamicSpawnInterval) {
+        spawnEnemy();
+        gameState.spawnTimer = 0;
+      }
+
+      // 4) 햇살 오라 주기 피해
+      if (player.auraRadius > 0) {
+        player.auraTickTimer += dt;
+        if (player.auraTickTimer >= 0.45) {
+          player.auraTickTimer = 0;
+          for (let j = enemies.length - 1; j >= 0; j--) {
+            const e = enemies[j];
+            const dist = Math.hypot(e.mesh.position.x - player.x, e.mesh.position.z - player.z);
+            if (dist <= player.auraRadius + e.radius) {
+              damageEnemy(j, player.auraDamage * player.damageMultiplier);
+            }
+          }
+        }
+      }
+
+      // 5) 투사체 이동 및 충돌 판정
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.life -= dt;
+
+        let hit = false;
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const e = enemies[j];
+          const dist = Math.hypot(p.mesh.position.x - e.mesh.position.x, p.mesh.position.z - e.mesh.position.z);
+          if (dist < p.radius + e.radius) {
+            damageEnemy(j, p.damage);
+            hit = true;
+            break;
+          }
+        }
+
+        if (hit || p.life <= 0) {
+          scene.remove(p.mesh);
+          p.mesh.geometry.dispose();
+          p.mesh.material.dispose();
+          projectiles.splice(i, 1);
+        }
+      }
+
+      // 6) 몬스터 이동, 히트 플래시 및 플레이어 충돌 판정
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        const e = enemies[j];
+        const dx = player.x - e.mesh.position.x;
+        const dz = player.z - e.mesh.position.z;
+        const dist = Math.hypot(dx, dz) || 0.001;
+
+        e.mesh.position.x += (dx / dist) * e.speed * dt;
+        e.mesh.position.z += (dz / dist) * e.speed * dt;
+        e.mesh.rotation.y = Math.atan2(dx, dz);
+
+        // 통통 튀며 다가오는 동화풍 걸음걸이
+        e.hopPhase += dt * 9;
+        e.mesh.position.y = Math.abs(Math.sin(e.hopPhase)) * 0.16;
+
+        if (e.hitFlash > 0) {
+          e.hitFlash -= dt;
+          e.mat.emissive.setHex(0xffffff);
+          e.mat.emissiveIntensity = 0.85;
+        } else {
+          e.mat.emissive.setHex(0x000000);
+          e.mat.emissiveIntensity = 0;
+        }
+
+        if (dist < player.radius + e.radius) {
+          player.hp -= e.damage * dt;
+          if (player.hp <= 0) {
+            player.hp = 0;
+            updateHUD();
+            triggerGameOver();
+            return;
+          }
+        }
+      }
+
+      // 7) 경험치 보석 자석 끌림 및 획득
+      for (let k = gems.length - 1; k >= 0; k--) {
+        const g = gems[k];
+        g.mesh.rotation.y += dt * 3.2;
+        const dx = player.x - g.mesh.position.x;
+        const dz = player.z - g.mesh.position.z;
+        const dist = Math.hypot(dx, dz) || 0.001;
+
+        if (dist <= player.magnetRadius) {
+          g.magnetized = true;
+        }
+
+        if (g.magnetized) {
+          const pullSpeed = 14.5;
+          g.mesh.position.x += (dx / dist) * pullSpeed * dt;
+          g.mesh.position.z += (dz / dist) * pullSpeed * dt;
+        }
+
+        if (dist < player.radius + 0.55) {
+          addXp(g.value);
+          scene.remove(g.mesh);
+          g.mesh.material.dispose();
+          gems.splice(k, 1);
+        }
+      }
+
+      // 8) 카메라 위치 업데이트
+      if (gameState.cameraMode === 'TOP') {
+        camera.position.set(player.x, 24, player.z + 0.01);
+      } else {
+        const camDist = 15.5;
+        const camHeight = 14.5;
+        camera.position.set(
+          player.x + Math.sin(camYaw) * camDist,
+          camHeight,
+          player.z + Math.cos(camYaw) * camDist
+        );
+      }
+      camera.lookAt(player.x, 0.7, player.z);
+
+      updateHUD();
+    }
+
+    function damageEnemy(index, amount) {
+      const e = enemies[index];
+      if (!e) return;
+      e.hp -= amount;
+      e.hitFlash = 0.11;
+
+      if (e.hp <= 0) {
+        const gx = e.mesh.position.x;
+        const gz = e.mesh.position.z;
+        const xpVal = e.xpValue;
+
+        scene.remove(e.mesh);
+        e.mat.dispose();
+        enemies.splice(index, 1);
+
+        gameState.kills += 1;
+        spawnXpGem(gx, gz, xpVal);
+      }
+    }
+
+    function triggerGameOver() {
+      gameState.mode = 'GAMEOVER';
+      document.getElementById('go-level').textContent = `Lv. ${gameState.level}`;
+      document.getElementById('go-kills').textContent = String(gameState.kills);
+      document.getElementById('go-time').textContent = formatTime(gameState.elapsedTime);
+      gameoverModal.classList.remove('hidden');
+      gameoverModal.classList.add('flex');
+    }
+
+    function resetGame() {
+      // 기존 3D 엔티티 정리
+      enemies.forEach((e) => { scene.remove(e.mesh); e.mat.dispose(); });
+      projectiles.forEach((p) => { scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); });
+      gems.forEach((g) => { scene.remove(g.mesh); g.mesh.material.dispose(); });
+      enemies = [];
+      projectiles = [];
+      gems = [];
+
+      gameState.mode = 'PLAYING';
+      gameState.level = 1;
+      gameState.xp = 0;
+      gameState.xpToNext = 20;
+      gameState.kills = 0;
+      gameState.elapsedTime = 0;
+      gameState.spawnTimer = 0;
+      gameState.pendingAbilityId = null;
+
+      ownedAbilities = {};
+
+      player.x = 0;
+      player.z = 0;
+      player.baseSpeed = 8.2;
+      player.speed = 8.2;
+      player.maxHp = 100;
+      player.hp = 100;
+      player.magnetRadius = 4.5;
+      player.cooldownMultiplier = 1.0;
+      player.damageMultiplier = 1.0;
+      player.areaMultiplier = 1.0;
+      player.auraRadius = 0;
+      player.auraDamage = 0;
+      player.fireTimer = 0;
+      auraMesh.visible = false;
+
+      gameoverModal.classList.add('hidden');
+      gameoverModal.classList.remove('flex');
+      levelupModal.classList.add('hidden');
+      levelupModal.classList.remove('flex');
+      quizModal.classList.add('hidden');
+      quizModal.classList.remove('flex');
+
+      renderOwnedAbilitiesBar();
+      updateHUD();
+    }
+
+    document.getElementById('btn-restart').addEventListener('click', resetGame);
+
+    // =========================================================================
+    // 8. HUD 갱신 및 반응형 리사이즈
+    // =========================================================================
+    function formatTime(sec) {
+      const totalSec = Math.floor(sec);
+      const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const s = String(totalSec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function updateHUD() {
+      document.getElementById('hud-level').textContent = gameState.level;
+      document.getElementById('hud-xp').textContent = gameState.xp;
+      document.getElementById('hud-xp-next').textContent = gameState.xpToNext;
+      document.getElementById('hud-hp').textContent = Math.ceil(player.hp);
+      document.getElementById('hud-max-hp').textContent = player.maxHp;
+      document.getElementById('hud-kills').textContent = gameState.kills;
+      document.getElementById('hud-time').textContent = formatTime(gameState.elapsedTime);
+
+      const pct = gameState.level >= MAX_LEVEL
+        ? 100
+        : Math.min(100, Math.max(0, (gameState.xp / gameState.xpToNext) * 100));
+      document.getElementById('xp-bar-fill').style.width = `${pct}%`;
+    }
+
+    let toastTimeout = null;
+    function showToast(message) {
+      let toast = document.getElementById('floating-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'floating-toast';
+        toast.className = 'fixed top-24 left-1/2 -translate-x-1/2 z-30 bg-[#fffaf0]/95 border-2 border-[#9c6f44] text-[#4a3520] text-xs sm:text-sm font-extrabold px-4 py-2 rounded-full shadow-xl transition';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = message;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 1800);
+    }
+
+    function updateCountryWorldProps(dt, elapsed) {
+      // 풍차 날개 회전
+      for (const blades of worldProps.windmillBlades) {
+        blades.rotation.z -= dt * 0.45;
+      }
+      // 들꽃 살랑살랑 흔들림
+      for (const f of worldProps.flowers) {
+        f.group.rotation.z = Math.sin(elapsed * 2.2 + f.phase) * 0.11;
+      }
+      // 하늘 뭉게구름 유유히 이동
+      for (const c of worldProps.clouds) {
+        c.group.position.x += c.speed * dt;
+        if (c.group.position.x > 58) {
+          c.group.position.x = -58;
+        }
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    });
+
+    // 메인 애니메이션 루프
+    let lastTimestamp = 0;
+    function animate(timestamp) {
+      requestAnimationFrame(animate);
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      lastTimestamp = timestamp;
+
+      updateCountryWorldProps(dt, timestamp * 0.001);
+      updateGame(dt);
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      updateHUD();
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
